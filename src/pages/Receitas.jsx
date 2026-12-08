@@ -90,6 +90,32 @@ export default function Receitas() {
 
   const saldo = totalRecebido + totalProventosDoMes - totalGastoDoMes;
 
+  // Mesma conta de "saldo" acima, só que para o mês anterior — usado apenas
+  // para mostrar "Saldo anterior" como informação, sem virar um lançamento
+  // de receita (evita duplicar contagem no "Recebido no mês").
+  const calcularSaldoDoMes = (month, year) => {
+    const recebido = receitas
+      .filter((r) => r.status === "recebido" && isInMonth(r.data, month, year))
+      .reduce((sum, r) => sum + Number(r.valor), 0);
+    const proventosRecebidos = proventos
+      .filter((p) => p.status === "recebido" && isInMonth(p.data, month, year))
+      .reduce((sum, p) => sum + Number(p.valor), 0);
+    const gastosDoMes = gastos
+      .filter((g) => isInMonth(g.data, month, year) && ehAVista(g.conta_pagamento_id))
+      .reduce((sum, g) => sum + Number(g.valor), 0);
+    const contasPagasDoMes = contas
+      .filter((c) => c.status === "pago" && isInMonth(c.vencimento, month, year))
+      .reduce((sum, c) => sum + Number(c.valor), 0);
+    return recebido + proventosRecebidos - gastosDoMes - contasPagasDoMes;
+  };
+
+  const saldoMesAnterior = useMemo(() => {
+    if (!mes) return 0;
+    const mesAnterior = mes.month === 0 ? 11 : mes.month - 1;
+    const anoAnterior = mes.month === 0 ? mes.year - 1 : mes.year;
+    return calcularSaldoDoMes(mesAnterior, anoAnterior);
+  }, [receitas, proventos, gastos, contas, mes]);
+
   const tabs = [
     { key: "todas", label: "Todas" },
     { key: "pendente", label: "A receber" },
@@ -117,6 +143,11 @@ export default function Receitas() {
           )}
           {totalProventosDoMes > 0 && (
             <p className="text-xs text-ink-400 mt-1">Inclui {formatCurrency(totalProventosDoMes)} de proventos</p>
+          )}
+          {saldoMesAnterior !== 0 && (
+            <p className="text-xs text-ink-400 mt-1">
+              Saldo anterior: {formatCurrency(saldoMesAnterior)}
+            </p>
           )}
         </div>
         <div className="rounded-2xl border border-ink-200 p-5">

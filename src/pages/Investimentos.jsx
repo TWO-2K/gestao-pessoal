@@ -85,6 +85,12 @@ function agruparPorMes(registros, valorDe) {
     g.itens.push(r);
     g.total += valorDe(r);
   });
+  // Dentro do mês: a receber primeiro (do mais próximo ao mais distante), depois os já recebidos (do mais recente ao mais antigo)
+  grupos.forEach((g) => g.itens.sort((a, b) => {
+    const pa = aindaPrevisto(a), pb = aindaPrevisto(b);
+    if (pa !== pb) return pa ? -1 : 1;
+    return pa ? a.data.localeCompare(b.data) : b.data.localeCompare(a.data);
+  }));
   return [...grupos.values()];
 }
 
