@@ -59,7 +59,7 @@ async function lerArquivo(file) {
   return normalizarLinhas(registros);
 }
 
-export default function MidiaImportDialog({ open, onOpenChange, midias, createOrUpdateMidia }) {
+export default function MidiaImportDialog({ open, onOpenChange, midias, createOrUpdateMidia, invalidarCatalogo }) {
   const { viewedUserId } = useViewAs();
   const { usuario } = useUsuarioAtual();
   const isAdmin = usuario?.role === "admin";
@@ -223,6 +223,8 @@ export default function MidiaImportDialog({ open, onOpenChange, midias, createOr
       feito++;
       setProgresso({ feito, total: totalEtapas });
     }
+
+    invalidarCatalogo();
 
     const resultadoFinal = {
       total: linhas.length,

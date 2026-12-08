@@ -74,7 +74,14 @@ export default function Midias() {
   const [novoDefaults, setNovoDefaults] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [statusFiltro, setStatusFiltro] = useState("todos");
+  const [buscaInput, setBuscaInput] = useState("");
   const [busca, setBusca] = useState("");
+
+  // debounce leve: o campo responde na hora, mas a filtragem (que roda sobre toda a lista) só reage após uma pausa de digitação
+  useEffect(() => {
+    const id = setTimeout(() => setBusca(buscaInput), 200);
+    return () => clearTimeout(id);
+  }, [buscaInput]);
   const [tipoFiltroLocal, setTipoFiltroLocal] = useState("todos");
   const tipoEfetivo = tipoFiltro === "todos" ? tipoFiltroLocal : tipoFiltro;
   const ehGame = tipoEfetivo === "game";
@@ -106,7 +113,17 @@ export default function Midias() {
     });
   };
 
-  const { midias, isLoading, deleteMidia, createOrUpdateMidia, toggleVisivelApenasAdmin, ordenarPlanejados, definirStatusUsuario } = useMidias();
+  const {
+    midias,
+    isLoading,
+    deleteMidia,
+    createOrUpdateMidia,
+    createOrUpdateMidiaSilent,
+    invalidarCatalogo,
+    toggleVisivelApenasAdmin,
+    ordenarPlanejados,
+    definirStatusUsuario,
+  } = useMidias();
   const { franquias, createFranquia } = useFranquias();
   const { usuarios } = useUsuarios();
   const { viewedUserId } = useViewAs();
@@ -285,7 +302,7 @@ export default function Midias() {
 
   const handleAddRelatedBatch = async ({ tipo, status, episodio_atual, genero, titulos }) => {
     for (const t of titulos) {
-      await createOrUpdateMidia({
+      await createOrUpdateMidiaSilent({
         titulo: t,
         tipo,
         status,
@@ -295,6 +312,7 @@ export default function Midias() {
         franquia_id: selecionada.franquia_id || "",
       });
     }
+    invalidarCatalogo();
   };
 
   const handleSaved = async (formData) => {
@@ -350,7 +368,7 @@ export default function Midias() {
       let falhas = 0;
       for (const item of itens) {
         try {
-          await createOrUpdateMidia({
+          await createOrUpdateMidiaSilent({
             id: item.id,
             titulo: item.titulo,
             tipo: item.tipo,
@@ -368,6 +386,7 @@ export default function Midias() {
           setRestantesEmMassa((n) => n - 1);
         }
       }
+      invalidarCatalogo();
       toast(
         falhas
           ? { variant: "destructive", title: "Status aplicado com falhas", description: `${itens.length - falhas} de ${itens.length} itens atualizados.` }
@@ -474,8 +493,8 @@ export default function Midias() {
         <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[320px] sm:max-w-xl">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-400" />
           <Input
-            value={busca}
-            onChange={(e) => setBusca(e.target.value)}
+            value={buscaInput}
+            onChange={(e) => setBuscaInput(e.target.value)}
             placeholder="Pesquisar por título..."
             className="pl-9 h-10 text-base sm:text-sm"
           />
@@ -992,7 +1011,8 @@ export default function Midias() {
         open={importOpen}
         onOpenChange={setImportOpen}
         midias={midias}
-        createOrUpdateMidia={createOrUpdateMidia}
+        createOrUpdateMidia={createOrUpdateMidiaSilent}
+        invalidarCatalogo={invalidarCatalogo}
       />
 
       <Dialog open={!!deleting} onOpenChange={(v) => !v && setDeleting(null)}>

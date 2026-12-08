@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { CalendarDays } from "lucide-react";
 import { TIPOS_COM_TEMPORADA, rotuloTemporada, temporadaDe } from "@/lib/temporadas";
 
@@ -17,8 +17,11 @@ export function calcularTemporadas(hoje = new Date()) {
 
 export default function TemporadaAnimes({ midias = [] }) {
   const { atual, proxima, dias } = calcularTemporadas();
-  const daAtual = midias.filter((m) => TIPOS_COM_TEMPORADA.includes(m.tipo) && m.temporada === atual);
-  const concluidos = daAtual.filter((m) => m.status === "concluido").length;
+  const daAtual = useMemo(
+    () => midias.filter((m) => TIPOS_COM_TEMPORADA.includes(m.tipo) && m.temporada === atual),
+    [midias, atual]
+  );
+  const concluidos = useMemo(() => daAtual.filter((m) => m.status === "concluido").length, [daAtual]);
   return (
     <div className="mb-5 flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
       <CalendarDays className="h-4 w-4 shrink-0" />

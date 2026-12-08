@@ -34,7 +34,11 @@ export function useMidias() {
     queryFn: async () => {
       const [catalogo, statusRows] = await Promise.all([
         buscarTodasLinhas(supabase.from("lista_midias_catalogo").select("*").order("created_at", { ascending: false }).order("id", { ascending: false })),
-        buscarTodasLinhas(supabase.from("lista_midia_status").select("*")),
+        buscarTodasLinhas(
+          supabase
+            .from("lista_midia_status")
+            .select("midia_id, user_id, status, episodio_atual, observacoes, concluido_em, ordem_planejado")
+        ),
       ]);
 
       const statusPorMidia = {};
@@ -58,11 +62,17 @@ export function useMidias() {
       });
     },
     enabled: !!userId,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
   });
 
   const mutationOptions = {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["midias-catalogo"] }),
   };
+
+  // para loops de atualização em massa: não invalida (refetch completo) a cada item,
+  // quem chama deve invalidar manualmente uma única vez ao final do lote
+  const invalidarCatalogo = () => queryClient.invalidateQueries({ queryKey: ["midias-catalogo"] });
 
   const deleteMutation = useMutation({
     mutationFn: async (id) => {
@@ -123,64 +133,71 @@ export function useMidias() {
     ...mutationOptions,
   });
 
+  const salvarMidia = async (form) => {
+    const tituloNormalizado = normalizarTitulo(form.titulo);
+    const duplicata = midias.find(
+      (m) => m.id !== form.id && m.tipo === form.tipo && normalizarTitulo(m.titulo) === tituloNormalizado
+    );
+    if (duplicata) {
+      throw new Error(`Já existe um(a) "${form.tipo}" com o título "${form.titulo}".`);
+    }
+
+    const catalogoPayload = {
+      titulo: form.titulo,
+      tipo: form.tipo,
+      ano: form.ano === "" || form.ano === null || form.ano === undefined ? null : Number(form.ano),
+      genero: form.genero || null,
+      franquia_id: form.franquia_id || null,
+      midia_pai_id: form.midia_pai_id || null,
+    };
+    // quem não informa temporada (ex.: mudança de status em massa) não deve apagar a que já existe
+    if (form.temporada !== undefined) catalogoPayload.temporada = form.temporada || null;
+    // idem para o total de episódios
+    if (form.episodios !== undefined) catalogoPayload.episodios = form.episodios === "" || form.episodios === null ? null : Number(form.episodios);
+    if (form.visivel_apenas_admin !== undefined) {
+      catalogoPayload.visivel_apenas_admin = !!form.visivel_apenas_admin;
+    }
+
+    let catalogoId = form.id;
+    if (catalogoId) {
+      const { error } = await supabase.from("lista_midias_catalogo").update(catalogoPayload).match({ id: catalogoId });
+      if (error) throw new Error(error.message);
+    } else {
+      const payload = participaCompartilhada ? catalogoPayload : { ...catalogoPayload, user_id: userId };
+      const { data, error } = await supabase.from("lista_midias_catalogo").insert(payload).select().single();
+      if (error) throw new Error(error.message);
+      catalogoId = data.id;
+    }
+
+    const statusAnterior = midias.find((m) => m.id === catalogoId)?.status;
+    const jaEstavaConcluido = statusAnterior === "concluido";
+    const concluidoAgora = form.status === "concluido";
+
+    const statusPayload = {
+      midia_id: catalogoId,
+      user_id: userId,
+      status: form.status,
+      episodio_atual: form.episodio_atual === "" || form.episodio_atual === null || form.episodio_atual === undefined ? null : Number(form.episodio_atual),
+      observacoes: form.observacoes || null,
+      updated_at: new Date().toISOString(),
+      concluido_em: concluidoAgora ? (jaEstavaConcluido ? midias.find((m) => m.id === catalogoId)?.concluido_em : new Date().toISOString()) : null,
+    };
+    const { error: statusError } = await supabase
+      .from("lista_midia_status")
+      .upsert(statusPayload, { onConflict: "midia_id,user_id" });
+    if (statusError) throw new Error(statusError.message);
+
+    return { id: catalogoId, ...catalogoPayload, status: form.status };
+  };
+
   const createOrUpdateMutation = useMutation({
-    mutationFn: async (form) => {
-      const tituloNormalizado = normalizarTitulo(form.titulo);
-      const duplicata = midias.find(
-        (m) => m.id !== form.id && m.tipo === form.tipo && normalizarTitulo(m.titulo) === tituloNormalizado
-      );
-      if (duplicata) {
-        throw new Error(`Já existe um(a) "${form.tipo}" com o título "${form.titulo}".`);
-      }
-
-      const catalogoPayload = {
-        titulo: form.titulo,
-        tipo: form.tipo,
-        ano: form.ano === "" || form.ano === null || form.ano === undefined ? null : Number(form.ano),
-        genero: form.genero || null,
-        franquia_id: form.franquia_id || null,
-        midia_pai_id: form.midia_pai_id || null,
-      };
-      // quem não informa temporada (ex.: mudança de status em massa) não deve apagar a que já existe
-      if (form.temporada !== undefined) catalogoPayload.temporada = form.temporada || null;
-      // idem para o total de episódios
-      if (form.episodios !== undefined) catalogoPayload.episodios = form.episodios === "" || form.episodios === null ? null : Number(form.episodios);
-      if (form.visivel_apenas_admin !== undefined) {
-        catalogoPayload.visivel_apenas_admin = !!form.visivel_apenas_admin;
-      }
-
-      let catalogoId = form.id;
-      if (catalogoId) {
-        const { error } = await supabase.from("lista_midias_catalogo").update(catalogoPayload).match({ id: catalogoId });
-        if (error) throw new Error(error.message);
-      } else {
-        const payload = participaCompartilhada ? catalogoPayload : { ...catalogoPayload, user_id: userId };
-        const { data, error } = await supabase.from("lista_midias_catalogo").insert(payload).select().single();
-        if (error) throw new Error(error.message);
-        catalogoId = data.id;
-      }
-
-      const statusAnterior = midias.find((m) => m.id === catalogoId)?.status;
-      const jaEstavaConcluido = statusAnterior === "concluido";
-      const concluidoAgora = form.status === "concluido";
-
-      const statusPayload = {
-        midia_id: catalogoId,
-        user_id: userId,
-        status: form.status,
-        episodio_atual: form.episodio_atual === "" || form.episodio_atual === null || form.episodio_atual === undefined ? null : Number(form.episodio_atual),
-        observacoes: form.observacoes || null,
-        updated_at: new Date().toISOString(),
-        concluido_em: concluidoAgora ? (jaEstavaConcluido ? midias.find((m) => m.id === catalogoId)?.concluido_em : new Date().toISOString()) : null,
-      };
-      const { error: statusError } = await supabase
-        .from("lista_midia_status")
-        .upsert(statusPayload, { onConflict: "midia_id,user_id" });
-      if (statusError) throw new Error(statusError.message);
-
-      return { id: catalogoId, ...catalogoPayload, status: form.status };
-    },
+    mutationFn: salvarMidia,
     ...mutationOptions,
+  });
+
+  // usada em loops de aplicação em massa: não invalida o catálogo a cada item
+  const createOrUpdateSilentMutation = useMutation({
+    mutationFn: salvarMidia,
   });
 
   return {
@@ -188,6 +205,8 @@ export function useMidias() {
     isLoading,
     deleteMidia: deleteMutation.mutate,
     createOrUpdateMidia: createOrUpdateMutation.mutateAsync,
+    createOrUpdateMidiaSilent: createOrUpdateSilentMutation.mutateAsync,
+    invalidarCatalogo,
     toggleVisivelApenasAdmin: toggleVisivelApenasAdminMutation.mutate,
     ordenarPlanejados: ordenarPlanejadosMutation.mutate,
     definirStatusUsuario: definirStatusUsuarioMutation.mutate,
