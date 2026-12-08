@@ -44,9 +44,11 @@ const EMPTY = {
 
 const SEM_PAI = "__nenhum__";
 
-export default function MidiaForm({ midia, midias = [], defaults, onSaved, onCancel }) {
+export default function MidiaForm({ midia, midias = [], franquias = [], onCreateFranquia, defaults, onSaved, onCancel }) {
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [criandoFranquia, setCriandoFranquia] = useState(false);
+  const [novaFranquia, setNovaFranquia] = useState("");
   const { toast } = useToast();
 
   useEffect(() => {
@@ -61,11 +63,11 @@ export default function MidiaForm({ midia, midias = [], defaults, onSaved, onCan
         genero: midia.genero || "",
         temporada: midia.temporada || "",
         observacoes: midia.observacoes || "",
-        franquia_id: midia.franquia_id || "",
+        franquia_id: midia.franquia_id || SEM_PAI,
         midia_pai_id: midia.midia_pai_id || SEM_PAI,
       });
     } else {
-      setForm({ ...EMPTY, midia_pai_id: SEM_PAI, ...defaults });
+      setForm({ ...EMPTY, midia_pai_id: SEM_PAI, franquia_id: SEM_PAI, ...defaults });
     }
   }, [midia, defaults]);
 
@@ -84,6 +86,7 @@ export default function MidiaForm({ midia, midias = [], defaults, onSaved, onCan
         episodios: mostraEpisodio ? form.episodios : "",
         temporada: TIPOS_COM_TEMPORADA.includes(form.tipo) ? form.temporada : "",
         midia_pai_id: form.tipo === "game" || form.midia_pai_id === SEM_PAI ? "" : form.midia_pai_id,
+        franquia_id: form.franquia_id === SEM_PAI ? "" : form.franquia_id,
       });
     } catch (error) {
       toast({ variant: "destructive", title: "Erro ao salvar", description: error.message });
@@ -93,6 +96,21 @@ export default function MidiaForm({ midia, midias = [], defaults, onSaved, onCan
   };
 
   const mostraEpisodio = !["filme", "especial", "game"].includes(form.tipo);
+
+  const handleCriarFranquia = async () => {
+    const nome = novaFranquia.trim();
+    if (!nome) return;
+    try {
+      const criada = await onCreateFranquia(nome);
+      set("franquia_id", criada.id);
+      setNovaFranquia("");
+      setCriandoFranquia(false);
+    } catch (error) {
+      toast({ variant: "destructive", title: "Erro ao criar franquia", description: error.message });
+    }
+  };
+
+  const opcoesFranquias = [...franquias].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   const opcoesPai = midias
     .filter((m) => m.id !== midia?.id && m.midia_pai_id !== midia?.id)
@@ -174,6 +192,41 @@ export default function MidiaForm({ midia, midias = [], defaults, onSaved, onCan
           </Select>
         </div>
       )}
+
+      <div className="space-y-2">
+        <Label>Franquia / Universo</Label>
+        <Select value={form.franquia_id} onValueChange={(v) => set("franquia_id", v)}>
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={SEM_PAI}>Nenhuma</SelectItem>
+            {opcoesFranquias.map((f) => (
+              <SelectItem key={f.id} value={f.id}>{f.nome}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {criandoFranquia ? (
+          <div className="flex gap-2">
+            <Input
+              autoFocus
+              placeholder="Nome da franquia"
+              value={novaFranquia}
+              onChange={(e) => setNovaFranquia(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleCriarFranquia();
+                }
+              }}
+            />
+            <Button type="button" onClick={handleCriarFranquia}>Criar</Button>
+            <Button type="button" variant="ghost" onClick={() => { setCriandoFranquia(false); setNovaFranquia(""); }}>Cancelar</Button>
+          </div>
+        ) : (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setCriandoFranquia(true)}>
+            + Nova franquia
+          </Button>
+        )}
+      </div>
 
       <div className="space-y-2">
         <Label>Gênero</Label>

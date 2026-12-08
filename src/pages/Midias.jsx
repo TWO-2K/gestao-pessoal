@@ -8,13 +8,15 @@ import MidiaStatusUsuarioMenu from "@/components/MidiaStatusUsuarioMenu";
 import { rotuloStatus } from "@/lib/midiaStatus";
 import TemporadaAnimes from "@/components/TemporadaAnimes";
 import { opcoesTemporada, rotuloTemporada } from "@/lib/temporadas";
+import { generoParaLista } from "@/lib/generos";
 import { rotuloEpisodios } from "@/lib/episodios";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Clapperboard, Upload, Search, Sparkles, Check, X, ChevronLeft, ChevronRight, Clock, ListTodo, PlayCircle, CheckCircle2, PauseCircle, Lock, List, LayoutGrid, ArrowUp, ArrowDown, ChevronsUp } from "lucide-react";
+import { Plus, Clapperboard, Upload, Search, Sparkles, Check, X, ChevronLeft, ChevronRight, Clock, ListTodo, PlayCircle, CheckCircle2, PauseCircle, Lock, List, LayoutGrid, ArrowUp, ArrowDown, ChevronsUp, SlidersHorizontal } from "lucide-react";
 import { useMidias } from "@/hooks/useMidias";
 import { useFranquias } from "@/hooks/useFranquias";
 import { useUsuarios } from "@/hooks/useUsuarios";
@@ -146,6 +148,9 @@ export default function Midias() {
   const [somenteNovidades, setSomenteNovidades] = useState(false);
   const [privacidadeFiltro, setPrivacidadeFiltro] = useState("todos");
   const [temporadaFiltro, setTemporadaFiltro] = useState("todas");
+  const [franquiaFiltro, setFranquiaFiltro] = useState("todas");
+  const [generoFiltro, setGeneroFiltro] = useState("todos");
+  const [anoFiltro, setAnoFiltro] = useState("todos");
 
   const filtradas = useMemo(
     () =>
@@ -154,6 +159,9 @@ export default function Midias() {
         .filter((m) => statusFiltro === "todos" || m.status === statusFiltro)
         .filter((m) => !somenteNovidades || temNovidade.has(m.id))
         .filter((m) => temporadaFiltro === "todas" || m.temporada === temporadaFiltro)
+        .filter((m) => franquiaFiltro === "todas" || m.franquia_id === franquiaFiltro)
+        .filter((m) => generoFiltro === "todos" || generoParaLista(m.genero).includes(generoFiltro))
+        .filter((m) => anoFiltro === "todos" || String(m.ano) === anoFiltro)
         .filter((m) => privacidadeFiltro === "todos" || (privacidadeFiltro === "privados" ? m.visivel_apenas_admin : !m.visivel_apenas_admin))
         .filter((m) => m.titulo.toLowerCase().includes(busca.trim().toLowerCase()))
         .sort((a, b) => {
@@ -164,7 +172,7 @@ export default function Midias() {
           }
           return a.titulo.localeCompare(b.titulo, "pt-BR");
         }),
-    [midias, tipoEfetivo, statusFiltro, busca, somenteNovidades, privacidadeFiltro, temporadaFiltro, temNovidade]
+    [midias, tipoEfetivo, statusFiltro, busca, somenteNovidades, privacidadeFiltro, temporadaFiltro, franquiaFiltro, generoFiltro, anoFiltro, temNovidade]
   );
 
   useEffect(() => {
@@ -172,12 +180,15 @@ export default function Midias() {
     setStatusFiltro("todos");
     setSomenteNovidades(false);
     setTemporadaFiltro("todas");
+    setFranquiaFiltro("todas");
+    setGeneroFiltro("todos");
+    setAnoFiltro("todos");
   }, [tipoSlug]);
 
   useEffect(() => {
     // a seleção é mantida ao filtrar/pesquisar, para marcar itens de buscas diferentes
     setPagina(1);
-  }, [tipoEfetivo, statusFiltro, busca, tipoFiltro, privacidadeFiltro, temporadaFiltro]);
+  }, [tipoEfetivo, statusFiltro, busca, tipoFiltro, privacidadeFiltro, temporadaFiltro, franquiaFiltro, generoFiltro, anoFiltro]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / ITENS_POR_PAGINA));
   const paginaAtual = Math.min(pagina, totalPaginas);
@@ -196,6 +207,55 @@ export default function Midias() {
     for (const m of escopoMetricas) if (m.temporada) c[m.temporada] = (c[m.temporada] || 0) + 1;
     return c;
   }, [escopoMetricas]);
+
+  // franquias com pelo menos um item na aba atual, ordenadas por nome
+  const contagemPorFranquia = useMemo(() => {
+    const c = {};
+    for (const m of escopoMetricas) if (m.franquia_id) c[m.franquia_id] = (c[m.franquia_id] || 0) + 1;
+    return c;
+  }, [escopoMetricas]);
+
+  const opcoesFranquiasFiltro = useMemo(
+    () =>
+      franquias
+        .filter((f) => contagemPorFranquia[f.id])
+        .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    [franquias, contagemPorFranquia]
+  );
+
+  // gêneros com pelo menos um item na aba atual, ordenados por quantidade
+  const contagemPorGenero = useMemo(() => {
+    const c = {};
+    for (const m of escopoMetricas) {
+      for (const g of generoParaLista(m.genero)) c[g] = (c[g] || 0) + 1;
+    }
+    return c;
+  }, [escopoMetricas]);
+
+  const opcoesGenerosFiltro = useMemo(
+    () => Object.keys(contagemPorGenero).sort((a, b) => contagemPorGenero[b] - contagemPorGenero[a]),
+    [contagemPorGenero]
+  );
+
+  // anos com pelo menos um item na aba atual, do mais recente para o mais antigo
+  const contagemPorAno = useMemo(() => {
+    const c = {};
+    for (const m of escopoMetricas) if (m.ano) c[m.ano] = (c[m.ano] || 0) + 1;
+    return c;
+  }, [escopoMetricas]);
+
+  const opcoesAnosFiltro = useMemo(
+    () => Object.keys(contagemPorAno).sort((a, b) => Number(b) - Number(a)),
+    [contagemPorAno]
+  );
+
+  const filtrosExtrasAtivos =
+    (temporadaFiltro !== "todas" ? 1 : 0) +
+    (franquiaFiltro !== "todas" ? 1 : 0) +
+    (generoFiltro !== "todos" ? 1 : 0) +
+    (anoFiltro !== "todos" ? 1 : 0) +
+    (privacidadeFiltro !== "todos" ? 1 : 0) +
+    (somenteNovidades ? 1 : 0);
 
   const contagemPorStatus = useMemo(() => {
     const map = Object.fromEntries(Object.keys(STATUS_LABEL).map((s) => [s, 0]));
@@ -445,26 +505,6 @@ export default function Midias() {
             ))}
           </SelectContent>
         </Select>
-        {!ehGame && (
-          <Select value={temporadaFiltro} onValueChange={setTemporadaFiltro}>
-            <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-[180px]">
-              <SelectValue placeholder="Temporada" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todas">Todas as temporadas</SelectItem>
-              {opcoesTemporada().map((o) => {
-                const qtd = contagemPorTemporada[o.value] || 0;
-                return (
-                  <SelectItem key={o.value} value={o.value}>
-                    <span className={qtd ? "font-semibold" : "text-ink-400"}>
-                      {o.label}{qtd > 0 && ` (${qtd})`}
-                    </span>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-        )}
         <Button
           variant={statusFiltro === "concluido" ? "default" : "outline"}
           onClick={() => setStatusFiltro((s) => (s === "concluido" ? "todos" : "concluido"))}
@@ -472,27 +512,92 @@ export default function Midias() {
         >
           <Check className="h-4 w-4 mr-1.5" /> {ehGame ? "Zerados" : "Assistidos"}
         </Button>
-        {!ehGame && temNovidade.size > 0 && (
-          <Button
-            variant={somenteNovidades ? "default" : "outline"}
-            onClick={() => setSomenteNovidades((v) => !v)}
-            className={somenteNovidades ? "" : "text-sky-700 border-sky-200"}
-          >
-            <Sparkles className="h-4 w-4 mr-1.5" /> Novidades ({temNovidade.size})
-          </Button>
-        )}
-        {isAdmin && (
-          <Select value={privacidadeFiltro} onValueChange={setPrivacidadeFiltro}>
-            <SelectTrigger className="w-[calc(50%-0.25rem)] sm:w-[180px]">
-              <SelectValue placeholder="Privacidade" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Privados e públicos</SelectItem>
-              <SelectItem value="privados">Só privados</SelectItem>
-              <SelectItem value="publicos">Só públicos</SelectItem>
-            </SelectContent>
-          </Select>
-        )}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" className={filtrosExtrasAtivos > 0 ? "border-ink-900 text-ink-900" : ""}>
+              <SlidersHorizontal className="h-4 w-4 mr-1.5" /> Mais filtros
+              {filtrosExtrasAtivos > 0 && (
+                <span className="ml-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-ink-900 px-1 text-[11px] font-semibold text-white">
+                  {filtrosExtrasAtivos}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-72 space-y-3">
+            {!ehGame && (
+              <Select value={temporadaFiltro} onValueChange={setTemporadaFiltro}>
+                <SelectTrigger><SelectValue placeholder="Temporada" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Todas as temporadas</SelectItem>
+                  {opcoesTemporada().map((o) => {
+                    const qtd = contagemPorTemporada[o.value] || 0;
+                    return (
+                      <SelectItem key={o.value} value={o.value}>
+                        <span className={qtd ? "font-semibold" : "text-ink-400"}>
+                          {o.label}{qtd > 0 && ` (${qtd})`}
+                        </span>
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+            )}
+            {opcoesFranquiasFiltro.length > 0 && (
+              <Select value={franquiaFiltro} onValueChange={setFranquiaFiltro}>
+                <SelectTrigger><SelectValue placeholder="Franquia" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">Todas as franquias</SelectItem>
+                  {opcoesFranquiasFiltro.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      {f.nome} ({contagemPorFranquia[f.id]})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {opcoesGenerosFiltro.length > 0 && (
+              <Select value={generoFiltro} onValueChange={setGeneroFiltro}>
+                <SelectTrigger><SelectValue placeholder="Gênero" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os gêneros</SelectItem>
+                  {opcoesGenerosFiltro.map((g) => (
+                    <SelectItem key={g} value={g}>{g} ({contagemPorGenero[g]})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {opcoesAnosFiltro.length > 0 && (
+              <Select value={anoFiltro} onValueChange={setAnoFiltro}>
+                <SelectTrigger><SelectValue placeholder="Ano" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os anos</SelectItem>
+                  {opcoesAnosFiltro.map((a) => (
+                    <SelectItem key={a} value={a}>{a} ({contagemPorAno[a]})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {isAdmin && (
+              <Select value={privacidadeFiltro} onValueChange={setPrivacidadeFiltro}>
+                <SelectTrigger><SelectValue placeholder="Privacidade" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Privados e públicos</SelectItem>
+                  <SelectItem value="privados">Só privados</SelectItem>
+                  <SelectItem value="publicos">Só públicos</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            {!ehGame && temNovidade.size > 0 && (
+              <Button
+                variant={somenteNovidades ? "default" : "outline"}
+                onClick={() => setSomenteNovidades((v) => !v)}
+                className={`w-full ${somenteNovidades ? "" : "text-sky-700 border-sky-200"}`}
+              >
+                <Sparkles className="h-4 w-4 mr-1.5" /> Novidades ({temNovidade.size})
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
         <Button variant="outline" onClick={() => setImportOpen(true)}>
           <Upload className="h-4 w-4 mr-1.5" /> Importar
         </Button>
